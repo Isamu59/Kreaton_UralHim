@@ -227,19 +227,17 @@ body:not(.dark) {
 .topbrand {
   flex-direction: column;
   align-items: flex-start;
-  gap: 3px;
+  gap: 2px;
 }
 .topbrand .brand-caption {
   display: block;
-  font-size: 15px;
-  font-weight: 500;
+  font-size: 10px;
+  font-weight: 400;
   line-height: 1.15;
   white-space: nowrap;
-  color: #000;
+  color: #565d69;
 }
-@media (max-width: 1300px) { .topbrand .brand-caption { font-size: 13px; } }
-@media (max-width: 720px) { .topbrand .brand-caption { font-size: 11px; } }
-@media (max-width: 380px) { .topbrand .brand-caption { font-size: 10px; } }
+@media (max-width: 720px) { .topbrand .brand-caption { font-size: 9px; } }
 
 .toplink {
   border-radius: 0px;
@@ -391,28 +389,19 @@ body:not(.dark) .status-v12-item.critical {
   border-radius: 16px;
 }
 
-body:not(.dark) .dashboard-v12 .personal-v9.promo-v12 {
-  background: rgb(231, 242, 235);
-  color: var(--brand-blue);
-  border-color: rgb(213, 229, 219);
-  border-bottom-color: rgb(213, 229, 219);
-  border-left-color: rgb(213, 229, 219);
-}
-
-body:not(.dark) .dashboard-v12 .personal-v9.promo-v12 :is(h2, p, .promo-v12-link, .promo-v12-kicker) {
-  color: var(--brand-blue);
-}
-
-/* Restore the event banner without changing the personal recommendation. */
-body:not(.dark) .dashboard-v12 .personal-v9.promo-v12.fishing-promo {
+/* A shared blue design for every dashboard promo, in both themes. */
+body .dashboard-v12 .personal-v9.promo-v12,
+body.dark .dashboard-v12 .personal-v9.promo-v12 {
   background: linear-gradient(120deg, #081A3E, #164C58);
   color: #fff;
   border-color: transparent;
 }
-body:not(.dark) .dashboard-v12 .personal-v9.promo-v12.fishing-promo :is(h2, p, .promo-v12-link) {
+body .dashboard-v12 .personal-v9.promo-v12 :is(h2, p, .promo-v12-link),
+body.dark .dashboard-v12 .personal-v9.promo-v12 :is(h2, p, .promo-v12-link) {
   color: #fff;
 }
-body:not(.dark) .dashboard-v12 .personal-v9.promo-v12.fishing-promo .promo-v12-kicker {
+body .dashboard-v12 .personal-v9.promo-v12 .promo-v12-kicker,
+body.dark .dashboard-v12 .personal-v9.promo-v12 .promo-v12-kicker {
   color: #d9efe1;
 }
 
