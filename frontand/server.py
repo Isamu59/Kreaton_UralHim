@@ -9,11 +9,7 @@ ROOT = Path(__file__).resolve().parent
 PORT = 8765
 MODEL = 'aliceai-llm-flash'
 YANDEX_RESPONSES_ENDPOINT = 'https://ai.api.cloud.yandex.net/v1/responses'
-OPENROUTER_ENDPOINT = 'https://openrouter.ai/api/v1/chat/completions'
-# Synthetic, generic demonstration data only. No source archive or real employee data.
-OPENROUTER_SERVICES = {'access-is':'Получить доступ к информационной системе','folder':'Доступ к сетевой папке','vpn':'Получить доступ к VPN','vpn-error':'Не работает VPN','is-error':'Ошибка в информационной системе (например, 1С)','pc':'Проблема с компьютером','password':'Восстановить пароль','hardware':'Получить оборудование','hardware-error':'Неисправность периферии (мышь, монитор, клавиатура)','install':'Установить программу','car':'Заказать автомобиль','water':'Заказать воду','cooler':'Обслуживание кулера','hr':'Кадровая консультация','rdp':'Доступ к удалённому рабочему столу','wifi':'Доступ к Wi-Fi','printer-error':'Проблема с принтером','printer-connect':'Подключить принтер','internet-error':'Не работает интернет','update':'Обновить программу','cartridge':'Заменить картридж'}
-OPENROUTER_ARTICLES = {'article:0':'Как подключиться к VPN','article:1':'Как получить доступ к сетевой папке','article:2':'Что делать, если не работает 1С','article:3':'Как создать и отследить заявку'}
-# Static descriptions only; these contain no employee records or source archive data.
+
 PORTAL_ROUTES = {
     'page:home':'Главная: поиск, персональные новости, активные заявки, состояние сервисов',
     'page:catalog':'Каталог заявок: выбор услуги и создание обращения',
@@ -33,7 +29,7 @@ ROUTING_PROMPT = """Дополнение о портале: ты консуль�
 def parse_model_reply(text, valid):
     # Models may prepend reasoning or append commentary; extract a valid JSON object,
     # not the surrounding text. Never display malformed protocol as a user answer.
-    cleaned = re.sub(r'<think>.*?</think>', '', text, flags=re.S | re.I).strip()
+    cleaned = re.sub(r'没有想到.*?.', '', text, flags=re.S | re.I).strip()
     decoder = json.JSONDecoder()
     for match in re.finditer(r'\{', cleaned):
         try: parsed, _ = decoder.raw_decode(cleaned[match.start():])
@@ -66,28 +62,16 @@ def read_config():
     return cfg
 
 def provider_info(cfg):
-    provider=cfg.get('provider','yandex')
-    if provider not in ('yandex','openrouter'): raise ClientError(503,'provider должен быть yandex или openrouter.')
-    if provider=='openrouter':
-        model=cfg.get('openrouter_model','openrouter/free')
-        if not isinstance(model,str) or not (model=='openrouter/free' or re.fullmatch(r'[A-Za-z0-9._/-]+:free',model)):
-            raise ClientError(503,'Разрешены только бесплатные модели OpenRouter: openrouter/free или ID с :free.')
-        return provider,model
-    return provider,MODEL
+    if not isinstance(cfg,dict): raise ClientError(503,'Настройки должны быть JSON-объектом.')
+    return 'yandex',MODEL
 
 def settings():
     cfg=read_config()
     provider,model=provider_info(cfg)
-    folder=''
-    if provider=='openrouter':
-        key=os.environ.get('OPENROUTER_API_KEY') or cfg.get('openrouter_api_key','')
-        if not isinstance(key,str) or not key.strip() or key.startswith('ВСТАВЬ'):
-            raise ClientError(503,'Укажите openrouter_api_key в llm_config.json.')
-    else:
-        key=os.environ.get('YANDEX_API_KEY') or cfg.get('api_key','')
-        folder=os.environ.get('YANDEX_FOLDER_ID') or cfg.get('folder_id','')
-        if not isinstance(key,str) or not key.strip() or key.startswith('ВСТАВЬ') or not isinstance(folder,str) or not re.fullmatch(r'[A-Za-z0-9_-]{3,100}',folder.strip()) or folder.startswith('ВСТАВЬ'):
-            raise ClientError(503,'Укажите api_key и folder_id в llm_config.json.')
+    key=os.environ.get('YANDEX_API_KEY') or cfg.get('api_key','')
+    folder=os.environ.get('YANDEX_FOLDER_ID') or cfg.get('folder_id','')
+    if not isinstance(key,str) or not key.strip() or key.startswith('ВСТАВЬ') or not isinstance(folder,str) or not re.fullmatch(r'[A-Za-z0-9_-]{3,100}',folder.strip()) or folder.startswith('ВСТАВЬ'):
+        raise ClientError(503,'Укажите api_key и folder_id в llm_config.json.')
     prompt=cfg.get('system_prompt',SYSTEM)
     if not isinstance(prompt,str) or not prompt.strip() or len(prompt)>16000: raise ClientError(503,'Проверьте system_prompt в llm_config.json.')
     return provider,model,key.strip(),folder.strip(),prompt.strip()
@@ -132,52 +116,37 @@ def completion(payload):
     if messages[-1]['role']!='user': raise ClientError(400,'Последнее сообщение должно быть от пользователя.')
     context_json=json.dumps(context,ensure_ascii=False)
     if len(context_json)>65000: raise ClientError(400,'Контекст каталога слишком большой.')
-    if provider=='openrouter':
-        # Do not forward the browser's real-source catalog, instructions or metadata.
-        context={'services':[{'id':k,'name':v} for k,v in OPENROUTER_SERVICES.items()], 'articles':[{'id':k,'title':v} for k,v in OPENROUTER_ARTICLES.items()]}
-        prompt+='\nЭто демонстрация с синтетическим сокращённым каталогом. Не запрашивай реальные корпоративные данные. Если нужной услуги нет, предложи свободную заявку (free) только для запроса услуги, а не для навигации или справки.'
     context=dict(context, portal_routes=PORTAL_ROUTES)
     instructions=prompt+'\n'+ROUTING_PROMPT+'\nДемонстрационный каталог и инструкции:\n'+json.dumps(context,ensure_ascii=False)
 
-    if provider=='openrouter':
-        endpoint=OPENROUTER_ENDPOINT
-        headers={'Content-Type':'application/json','Authorization':'Bearer '+key}
-        request_body={'model':model,'messages':[{'role':'system','content':instructions}]+messages,'max_tokens':1200,'temperature':0.3,'stream':False}
-    else:
-        endpoint=YANDEX_RESPONSES_ENDPOINT
-        headers={'Content-Type':'application/json','Authorization':'Api-Key '+key,'OpenAI-Project':folder}
-        user_input = messages[-1]['content']
-        if len(messages) > 1:
-            history = [{'role': message['role'], 'content': message['content']} for message in messages[:-1]]
-            user_input = 'Предыдущие сообщения диалога:\n' + json.dumps(history, ensure_ascii=False) + '\n\nТекущий вопрос пользователя:\n' + user_input
-        request_body = {
-            'model': f'gpt://{folder}/{model}',
-            'instructions': instructions,
-            'input': user_input,
-            'temperature': 0.8,
-            'max_output_tokens': 1500,
-            'store': False,
-            'stream': False,
-        }
+    endpoint=YANDEX_RESPONSES_ENDPOINT
+    headers={'Content-Type':'application/json','Authorization':'Api-Key '+key,'OpenAI-Project':folder}
+    user_input = messages[-1]['content']
+    if len(messages) > 1:
+        history = [{'role': message['role'], 'content': message['content']} for message in messages[:-1]]
+        user_input = 'Предыдущие сообщения диалога:\n' + json.dumps(history, ensure_ascii=False) + '\n\nТекущий вопрос пользователя:\n' + user_input
+    request_body = {
+        'model': f'gpt://{folder}/{model}',
+        'instructions': instructions,
+        'input': user_input,
+        'temperature': 0.8,
+        'max_output_tokens': 1500,
+        'store': False,
+        'stream': False,
+    }
     req=urllib.request.Request(endpoint,data=json.dumps(request_body,ensure_ascii=False).encode(),headers=headers,method='POST')
     try:
         with OPENER.open(req,timeout=70) as r: result=json.loads(r.read(2_000_000))
     except urllib.error.HTTPError as e:
         msg={400:'Responses API отклонил запрос. Проверьте Folder ID и доступность модели.',401:'API-ключ не принят.',402:'Проверьте баланс и платёжный аккаунт.',403:'Нет доступа к Responses API. Проверьте права сервисного аккаунта, Folder ID и область ключа yc.ai.foundationModels.execute.',404:'Модель или каталог не найдены.',429:'Превышена квота или частота запросов.'}.get(e.code,'Ошибка сервиса Yandex AI Studio.')
-        if provider=='openrouter':
-            msg={400:'OpenRouter отклонил запрос.',401:'Ключ OpenRouter не принят.',402:'Проверьте лимит ключа и состояние аккаунта.',403:'Доступ запрещён: проверьте настройки аккаунта, региона и политики провайдеров.',404:'Бесплатная модель сейчас недоступна.',429:'Лимит бесплатных запросов исчерпан или модель перегружена.',503:'Бесплатные модели временно недоступны.'}.get(e.code,'Ошибка OpenRouter.')
         rid=e.headers.get('x-request-id','') if e.headers else ''
         suffix=f'; request ID: {rid}' if re.fullmatch(r'[A-Za-z0-9_-]{1,128}',rid) else ''
-        raise ClientError(502,f'{msg} ({provider} HTTP {e.code}{suffix})')
+        raise ClientError(502,f'{msg} (yandex HTTP {e.code}{suffix})')
     except (TimeoutError,socket.timeout): raise ClientError(504,'Внешняя модель не ответила вовремя.')
     except (urllib.error.URLError,OSError,ValueError): raise ClientError(502,'Не удалось связаться с API модели или прочитать ответ.')
     if not isinstance(result, dict):
         raise ClientError(502, 'Неожиданный формат ответа модели.')
-    if provider == 'yandex':
-        text = responses_text(result)
-    else:
-        try: text=result['choices'][0]['message']['content'].strip()
-        except (KeyError,IndexError,TypeError,AttributeError): raise ClientError(502,'Неожиданный формат ответа модели.')
+    text = responses_text(result)
     if not text: raise ClientError(502,'Модель вернула пустой ответ.')
     actual_model=result.get('model',model)
     if not isinstance(actual_model,str) or len(actual_model)>200: actual_model=model
